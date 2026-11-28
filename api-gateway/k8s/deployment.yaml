@@ -1,0 +1,113 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: dcsm-secure-storage
+  labels:
+    app: api-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+        tier: gateway
+    spec:
+      serviceAccountName: sa-api-gateway
+      automountServiceAccountToken: false
+      nodeSelector:
+        role-gateway: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api-gateway
+          image: dcsm-gateway:v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5000
+              name: https
+          env:
+            - name: PRIMARY_STORAGE_ADDR
+              value: "svc-storage-primary.dcsm-secure-storage.svc.cluster.local:50052"
+            - name: BACKUP_STORAGE_ADDR
+              value: "svc-storage-backup.dcsm-secure-storage.svc.cluster.local:50053"
+            - name: CERTS_DIR
+              value: "/etc/certs"
+            - name: GATEWAY_DATA_DIR
+              value: "/tmp/gateway-data"
+            - name: USE_MTLS
+              value: "true"
+            - name: JWT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: auth-secrets
+                  key: jwt_secret_key
+            - name: FLASK_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: auth-secrets
+                  key: flask_secret_key
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: auth-secrets
+                  key: admin_password
+            - name: STAFF_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: auth-secrets
+                  key: staff_password
+            - name: PUBLIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: auth-secrets
+                  key: public_password
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          volumeMounts:
+            - name: tls-certs
+              mountPath: /etc/certs
+              readOnly: true
+            - name: gateway-tmp
+              mountPath: /tmp/gateway-data
+      volumes:
+        - name: tls-certs
+          secret:
+            secretName: tls-certs-secret
+            defaultMode: 0440
+        - name: gateway-tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: svc-api-gateway
+  namespace: dcsm-secure-storage
+spec:
+  type: NodePort
+  selector:
+    app: api-gateway
+  ports:
+    - name: https-mtls
+      port: 5000
+      targetPort: 5000
+      nodePort: 30443
