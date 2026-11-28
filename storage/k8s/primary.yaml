@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: storage-primary
+  namespace: dcsm-secure-storage
+  labels:
+    app: storage-primary
+spec:
+  serviceName: svc-storage-primary
+  replicas: 1
+  selector:
+    matchLabels:
+      app: storage-primary
+  template:
+    metadata:
+      labels:
+        app: storage-primary
+        tier: storage
+    spec:
+      serviceAccountName: sa-storage-primary
+      automountServiceAccountToken: false
+      nodeSelector:
+        role-storage: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: storage-primary
+          image: dcsm-storage:v1
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--type"
+            - "primary"
+            - "--port"
+            - "50052"
+            - "--data-dir"
+            - "/data/primary"
+            - "--backup-addr"
+            - "svc-storage-backup.dcsm-secure-storage.svc.cluster.local:50053"
+          ports:
+            - containerPort: 50052
+              name: grpc
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          volumeMounts:
+            - name: primary-data
+              mountPath: /data
+      volumes:
+        - name: primary-data
+          persistentVolumeClaim:
+            claimName: pvc-storage-primary
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: svc-storage-primary
+  namespace: dcsm-secure-storage
+spec:
+  type: ClusterIP
+  selector:
+    app: storage-primary
+  ports:
+    - name: grpc
+      port: 50052
+      targetPort: 50052

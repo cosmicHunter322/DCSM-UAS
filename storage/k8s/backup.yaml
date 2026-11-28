@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: storage-backup
+  namespace: dcsm-secure-storage
+  labels:
+    app: storage-backup
+spec:
+  serviceName: svc-storage-backup
+  replicas: 1
+  selector:
+    matchLabels:
+      app: storage-backup
+  template:
+    metadata:
+      labels:
+        app: storage-backup
+        tier: storage
+    spec:
+      serviceAccountName: sa-storage-backup
+      automountServiceAccountToken: false
+      nodeSelector:
+        role-storage: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: storage-backup
+          image: dcsm-storage:v1
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--type"
+            - "backup"
+            - "--port"
+            - "50053"
+            - "--data-dir"
+            - "/data/backup"
+          ports:
+            - containerPort: 50053
+              name: grpc
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          volumeMounts:
+            - name: backup-data
+              mountPath: /data
+      volumes:
+        - name: backup-data
+          persistentVolumeClaim:
+            claimName: pvc-storage-backup
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: svc-storage-backup
+  namespace: dcsm-secure-storage
+spec:
+  type: ClusterIP
+  selector:
+    app: storage-backup
+  ports:
+    - name: grpc
+      port: 50053
+      targetPort: 50053
